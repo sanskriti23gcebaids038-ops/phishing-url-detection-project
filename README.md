@@ -29,6 +29,12 @@ The Streamlit dashboard can optionally request the same URL twice: once with a b
 
 This feature is off unless selected. When enabled, it sends two GET requests containing the full URL (including its query string) to the target, which sees the scanner's network address. Requests are limited to public domain names over standard HTTP/S ports, DNS results are checked and pinned, redirects are not followed, and page scripts are not executed. Response reads are capped. The standalone HTML dashboard does not include this live network check.
 
+## QR and redirect checker
+
+The Streamlit app can decode QR codes from PNG, JPEG, WebP, or BMP images locally. It supports files up to 5 MB and 20 megapixels. For a decoded web URL, the user can opt in to trace redirects one request at a time. Each destination is validated before contact, requests use the same pinned-public-DNS safeguards as the Cloaking Lab, and tracing stops after six requests. It displays the host and status at each step instead of opening the destination in a browser. A redirect chain is a route summary, not a verdict.
+
+Live tracing sends the full URL at each hop to the corresponding host, which sees the scanner's network address. GET requests can cause site-side effects. The feature is off until the user agrees and selects **Trace redirects**. OpenCV is included in requirements for QR decoding; run the installation command below after adding dependencies.
+
 ## Run it
 
 PowerShell:
@@ -50,6 +56,7 @@ Training is offline by default. It reads the bundled examples in `src/data.py`. 
 ```text
 app.py                  Streamlit single URL and batch CSV dashboard
 src/cloaking.py         Opt-in, bounded two-persona HTTP comparison
+src/redirects.py        Opt-in, bounded redirect tracing
 src/features.py         URL-only feature extraction and input checks
 src/data.py             Small illustrative starter dataset
 src/train_model.py      Training, held-out evaluation, saved model
@@ -60,7 +67,7 @@ reports/                Metrics CSV and training summary
 
 ## Workflow and limitations
 
-The model and heuristic ledger inspect URL structure, including length, hostname labels, punctuation, HTTPS presence, IP literals, brand mismatch, and signal counts; those steps do not contact the URL. Optional PhishTank and dual-persona checks contact external services only after the user opts in. The dual-persona feature fetches response text but does not render pages or execute scripts. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the app.
+The model and heuristic ledger inspect URL structure, including length, hostname labels, punctuation, HTTPS presence, IP literals, brand mismatch, and signal counts; those steps do not contact the URL. QR decoding is also local. Optional PhishTank, dual-persona, and redirect checks contact external services only after the user opts in. The live checks do not render pages or execute scripts. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the app.
 
 That random split is only a code demonstration. Near-duplicate patterns can occur across the split, and the starter set is not representative of real phishing campaigns. For meaningful research, use a larger dated dataset with clear provenance; split by registrable domain and time; compare against simple baselines; inspect false positives and false negatives; and validate on a later independent sample. A model score is not a calibrated probability, and attackers can change URLs to evade static features.
 

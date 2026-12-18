@@ -3,14 +3,17 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import os
+from urllib.parse import urlsplit
 
 import joblib
 import pandas as pd
 import streamlit as st
+from PIL import Image
 
 from src.features import feature_frame, heuristic_assessment, validate_url
 from src.reputation import ReputationLookupError, lookup_phishtank
 from src.cloaking import CloakingScanError, scan_two_personas
+from src.redirects import RedirectScanError, trace_redirects
 
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "phishing_url_model.joblib"
@@ -74,7 +77,7 @@ def load_model():
     return joblib.load(MODEL_PATH)
 
 model = load_model()
-single_tab, cloak_tab, batch_tab, about_tab = st.tabs(["URL check", "Cloaking lab", "Batch CSV", "About"])
+single_tab, cloak_tab, qr_tab, batch_tab, about_tab = st.tabs(["URL check", "Cloaking lab", "QR & redirect sandbox", "Batch CSV", "About"])
 
 with single_tab:
     st.subheader("Check a URL")
@@ -212,13 +215,111 @@ with batch_tab:
         except (ValueError, pd.errors.ParserError) as exc:
             st.error(f"Could not read this CSV: {exc}")
 
+with qr_tab:
+    st.subheader("Quishing (QR) and redirect sandbox")
+    st.caption("Decode a QR image locally, then optionally trace its web redirects.")
+    qr_file = st.file_uploader(
+        "Upload QR image",
+        type=["png", "jpg", "jpeg", "webp", "bmp"],
+        help="Images up to 5 MB and 20 megapixels are supported. QR decoding is local.",
+        key="qr_upload",
+    )
+    decoded_values = []
+    decoder_available = True
+    if qr_file:
+        image_bytes = qr_file.getvalue()
+        if len(image_bytes) > 5 * 1024 * 1024:
+            st.error("Image is larger than 5 MB.")
+        else:
+            try:
+                import cv2
+                import numpy as np
+            except ImportError:
+                cv2 = None
+                np = None
+                decoder_available = False
+                st.error("QR decoding needs OpenCV. Install project packages with: python -m pip install -r requirements.txt")
+            if cv2 is not None:
+                try:
+                    with Image.open(qr_file) as image:
+                        if image.width * image.height > 20_000_000:
+                            st.error("Image is larger than 20 megapixels.")
+                        else:
+                            decoded_image = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
+                            detector = cv2.QRCodeDetector()
+                            try:
+                                found, values, _, _ = detector.detectAndDecodeMulti(decoded_image)
+                                if found:
+                                    decoded_values = [value.strip() for value in values if value and value.strip()]
+                            except (cv2.error, ValueError):
+                                pass
+                            if not decoded_values:
+                                value, _, _ = detector.detectAndDecode(decoded_image)
+                                if value and value.strip():
+                                    decoded_values = [value.strip()]
+                except Exception as exc:
+                    st.error(f"Could not read this image: {exc}")
+
+    selected_qr = ""
+    if decoded_values:
+        st.success(f"Decoded {len(decoded_values)} QR code{'s' if len(decoded_values) != 1 else ''}.")
+        selected_qr = st.selectbox("Decoded content", decoded_values)
+        st.code(selected_qr, language=None)
+        if validate_url(selected_qr) and st.button("Use decoded URL", key="use_decoded_url"):
+            st.session_state["redirect_url"] = selected_qr
+        if not validate_url(selected_qr):
+            st.info("This QR code does not contain a supported HTTP(S) URL.")
+    elif qr_file and decoder_available and len(qr_file.getvalue()) <= 5 * 1024 * 1024:
+        st.info("No QR code was found. Try a sharper image with the full code visible.")
+
+    redirect_url = st.text_input(
+        "URL to trace",
+        value=selected_qr if validate_url(selected_qr) else "",
+        placeholder="https://example.com/link",
+        key="redirect_url",
+    )
+    if st.session_state.get("_redirect_consent_url") != redirect_url:
+        st.session_state["redirect_consent"] = False
+        st.session_state["_redirect_consent_url"] = redirect_url
+    consent_redirect = st.checkbox(
+        "I agree to send live requests to this URL and its redirect destinations.",
+        help="Each hop sends a GET request with the full URL to that host. The host sees the scanner's network address. Private/reserved hosts are blocked; tracing stops after six hops.",
+        key="redirect_consent",
+    )
+    if consent_redirect:
+        st.session_state["_redirect_consent_url"] = redirect_url
+    st.caption("A redirect is not automatically malicious. This shows the route only; it is not a safety verdict.")
+    if st.button("Trace redirects", type="primary", disabled=not consent_redirect):
+        if not validate_url(redirect_url.strip()):
+            st.error("Enter a valid HTTP(S) URL.")
+        else:
+            with st.spinner("Checking the redirect chain…"):
+                try:
+                    trace = trace_redirects(redirect_url.strip())
+                    rows = []
+                    for index, hop in enumerate(trace["hops"], start=1):
+                        source_host = urlsplit(hop["url"]).hostname or ""
+                        target_host = urlsplit(hop["location"]).hostname if hop["location"] else ""
+                        rows.append({"Hop": index, "Host": source_host, "Status": hop["status"], "Next host": target_host or "—"})
+                    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+                    final_host = urlsplit(trace["final_url"]).hostname or trace["final_url"]
+                    st.metric("Final host", final_host)
+                    if not trace["complete"]:
+                        st.warning("Stopped after the six-hop limit.")
+                    elif len(trace["hops"]) > 1:
+                        st.info(f"Found {len(trace['hops']) - 1} redirect(s).")
+                    else:
+                        st.success("No redirect was detected.")
+                except RedirectScanError as exc:
+                    st.warning(str(exc))
+
 with about_tab:
     st.subheader("About this project")
     st.markdown("""
     1. **Data:** `src/data.py` supplies an offline starter set of illustrative URLs, or reads `data/processed/url_examples.csv` if present.
-    2. **Features:** `src/features.py` extracts URL signals locally. Optional live reputation and cloaking checks contact external services only after consent.
+    2. **Features:** URL signals and QR decoding run locally. Reputation, cloaking, and redirect checks use live requests only after consent.
     3. **Training:** `src/train_model.py` compares tree classifiers and saves a model and metrics.
-    4. **App:** the Cloaking Lab compares two bounded live responses; URL review and CSV checks process URL strings locally.
+    4. **App:** URL and CSV checks run locally. Optional live tools compare responses, check reputation, and trace redirects.
 
     For a real study, replace the starter examples with a properly licensed, dated, diverse dataset; deduplicate by domain; split by domain and time; and evaluate false positives and false negatives on a genuinely held-out set. Dataset label 0 means legitimate and 1 means phishing.
     """)
