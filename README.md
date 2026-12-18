@@ -37,6 +37,10 @@ Live tracing sends the full URL at each hop to the corresponding host, which see
 
 ## Run it
 
+### Open PhishGuard as a taskbar app (Windows)
+
+Install the project packages once, then double-click PhishGuard.lnk in the project folder. It starts Streamlit in the background and opens a separate Edge or Chrome app window. To keep it on the taskbar, right-click PhishGuard.lnk, choose **Show more options**, then **Pin to taskbar**. Close the app window to stop the server it started.
+
 PowerShell:
 
 ```powershell

@@ -1,5 +1,7 @@
 .venv/
 .git-upload/
+logs/
+PhishGuard.lnk
 __pycache__/
 *.py[cod]
 data/raw/*.data
