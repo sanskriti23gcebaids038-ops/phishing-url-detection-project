@@ -6,6 +6,10 @@ PhishGuard is a beginner-friendly machine-learning project that screens URL stri
 
 PhishGuard now checks whether a protected brand appears in a hostname that is not actually beneath that brand's official domain. It also detects close spellings and encoded internationalized hostnames, then displays a plain-language reason in both app versions. This makes the output easier to review than a score alone. The built-in brand list is intentionally small and illustrative; it can produce false positives and is not an authoritative brand registry.
 
+## Heuristic signal ledger
+
+Each scan now includes a 0–100 rule-based caution score with point-by-point reasons. Signals include deceptive user-info before `@`, IP-address hosts, punycode, brand mismatches, URL shorteners, redirect parameters with nested destinations, long or deeply nested hostnames, unusual digit patterns, high-entropy host labels, sensitive-action wording, explicit ports, and direct executable-file URLs. HTTP adds only a small weight because HTTP alone is not evidence of phishing. The score is a transparent ranking aid, not a probability, reputation check, or safe/unsafe verdict.
+
 > **Educational demo only.** The bundled examples are hand-picked and intentionally tiny. The resulting model is not a reliable security control, does not verify live website content or reputation, and must not be used to declare a URL safe.
 
 ## Run it
@@ -38,7 +42,7 @@ reports/                Metrics CSV and training summary
 
 ## Workflow and limitations
 
-The app extracts URL structure features such as length, hostname labels, punctuation, HTTPS presence, IP literals, and suspicious terms. It does not open, fetch, or render the submitted URL. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the demo app.
+The app extracts URL structure features such as length, hostname labels, punctuation, HTTPS presence, IP literals, brand mismatch, and heuristic signal counts. It does not open, fetch, or render the submitted URL. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the demo app.
 
 That random split is only a code demonstration. Near-duplicate patterns can occur across the split, and the starter set is not representative of real phishing campaigns. For meaningful research, use a larger dated dataset with clear provenance; split by registrable domain and time; compare against simple baselines; inspect false positives and false negatives; and validate on a later independent sample. A model score is not a calibrated probability, and attackers can change URLs to evade static features.
 

@@ -6,15 +6,37 @@ import joblib
 import pandas as pd
 import streamlit as st
 
-from src.features import brand_impersonation, feature_frame, validate_url
+from src.features import feature_frame, heuristic_assessment, validate_url
 
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "phishing_url_model.joblib"
 
 st.set_page_config(page_title="PhishGuard | URL checker", page_icon="🛡️", layout="wide")
-st.title("🛡️ PhishGuard")
-st.caption("A local, educational phishing URL screening project")
-st.warning("This demo is not a security product. Its bundled training examples are small and illustrative. Do not rely on its label to decide whether a link is safe.")
+st.markdown("""
+<style>
+:root{--ink:#15221e;--paper:#f1efe5;--white:#fffdf5;--blue:#155eef;--lime:#d8ff5e;--muted:#626a61;--line:#18241f}
+.stApp{background-color:var(--paper);background-image:linear-gradient(#18241f0a 1px,transparent 1px),linear-gradient(90deg,#18241f0a 1px,transparent 1px);background-size:28px 28px;color:var(--ink)}
+[data-testid="stHeader"]{background:transparent}[data-testid="stMain"]{color:var(--ink)}
+[data-testid="stMainBlockContainer"]{max-width:1250px;padding-top:2rem}
+h1,h2,h3{font-family:Georgia,'Times New Roman',serif!important;color:var(--ink)!important;letter-spacing:-.04em!important}
+.field-head{display:grid;grid-template-columns:1fr 190px;gap:24px;align-items:end;border-bottom:2px solid var(--line);padding:8px 0 24px;margin:10px 0 24px}
+.field-kicker{font:700 11px ui-monospace,Consolas,monospace;letter-spacing:1.5px;color:var(--blue)}
+.field-title{font:700 clamp(44px,7vw,78px)/.92 Georgia,serif;letter-spacing:-4px;color:var(--ink);margin:15px 0 18px}
+.field-copy{color:var(--muted);font-size:17px;max-width:660px}
+.field-stamp{background:var(--lime);border:1.5px solid var(--line);box-shadow:5px 5px 0 var(--line);padding:15px;transform:rotate(2deg);font:700 11px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.7px}
+div[data-testid="stAlert"]{border-radius:2px;border:1.5px solid var(--line);box-shadow:3px 3px 0 var(--line)}
+button[kind="primary"],[data-testid="stDownloadButton"] button{background:var(--blue)!important;border-radius:2px!important;box-shadow:3px 3px 0 var(--line)!important;font:700 13px ui-monospace,Consolas,monospace!important}
+[data-testid="stMetric"]{background:var(--white);border:1.5px solid var(--line);border-radius:2px;padding:15px;box-shadow:3px 3px 0 var(--line)}
+[data-testid="stMetricLabel"]{font:700 11px ui-monospace,Consolas,monospace!important;letter-spacing:.5px;color:var(--muted)!important}
+[data-testid="stMetricValue"]{font-family:ui-monospace,Consolas,monospace!important;color:var(--ink)!important}
+[data-testid="stTabs"] [role="tab"]{font:700 12px ui-monospace,Consolas,monospace}
+[data-testid="stProgressBar"]>div>div{background:var(--blue)!important}
+[data-testid="stTextInput"] input{background:var(--white);border:1.5px solid var(--line);border-radius:2px;color:var(--ink)}
+@media(max-width:700px){.field-head{grid-template-columns:1fr}.field-title{letter-spacing:-2px}}
+</style>
+<div class="field-head"><div><div class="field-kicker">THREAT REVIEW / FIELD NOTE 01</div><div class="field-title">Pause before<br>you click.</div><div class="field-copy">A security field lab for reading suspicious links. Analysis runs here; submitted URLs are never opened.</div></div><div class="field-stamp">PHISHGUARD<br>LOCAL ANALYSIS<br>RULES + MODEL<br>FIELD LAB / 2026</div></div>
+""", unsafe_allow_html=True)
+st.warning("EDUCATIONAL DEMO · The starter examples are tiny and illustrative. A low model or heuristic score never proves a URL is safe.")
 
 if not MODEL_PATH.exists():
     st.info("Train the starter model first: `python src/train_model.py`")
@@ -28,7 +50,7 @@ model = load_model()
 single_tab, batch_tab, about_tab = st.tabs(["Check a URL", "Batch CSV", "How it works"])
 
 with single_tab:
-    st.subheader("Inspect a link without opening it")
+    st.subheader("01 / Inspect a link without opening it")
     url = st.text_input("URL", placeholder="https://example.com/sign-in")
     if st.button("Analyze URL", type="primary"):
         if not url.strip() or not validate_url(url):
@@ -42,17 +64,21 @@ with single_tab:
             else:
                 right.success("Fewer suspicious patterns detected")
             st.progress(probability)
-            signals = brand_impersonation(url)
-            st.markdown("**Explainable signals**")
-            if signals:
-                for signal in signals:
+            assessment = heuristic_assessment(url)
+            st.markdown("### SIGNAL LEDGER / 02")
+            metric_col, level_col = st.columns(2)
+            metric_col.metric("Rule-based caution score", f"{assessment['score']}/100")
+            level_col.write(f"**{assessment['level']}**")
+            st.progress(assessment["score"])
+            for signal in assessment["signals"]:
+                if signal.startswith("+"):
                     st.warning(signal)
-            else:
-                st.info("No protected-brand mismatch or encoded hostname was detected. This does not prove the URL is safe.")
-            st.caption("This is a model score, not a calibrated probability or proof of safety. Check the hostname carefully and use your organization's security tools.")
+                else:
+                    st.info(signal)
+            st.caption("The machine-learning output is not calibrated. Heuristic points show visible URL patterns, not a probability. Check the hostname independently.")
 
 with batch_tab:
-    st.subheader("Analyze a CSV of URLs")
+    st.subheader("02 / Analyze a CSV of URLs")
     st.write("Upload a CSV containing a `url` column. The file is processed in this app session.")
     upload = st.file_uploader("Choose CSV", type=["csv"])
     if upload:
@@ -67,14 +93,15 @@ with batch_tab:
                 scores = model.predict_proba(feature_frame(batch.url.astype(str)))[:, 1]
                 batch["phishing_score"] = scores.round(4)
                 batch["model_label"] = (scores >= 0.5).astype(int).map({0: "lower score", 1: "suspicious pattern"})
-                batch["explainable_signals"] = batch.url.astype(str).map(lambda value: "; ".join(brand_impersonation(value)))
+                batch["heuristic_score"] = batch.url.astype(str).map(lambda value: heuristic_assessment(value)["score"])
+                batch["heuristic_signals"] = batch.url.astype(str).map(lambda value: "; ".join(heuristic_assessment(value)["signals"]))
                 st.dataframe(batch, use_container_width=True)
                 st.download_button("Download results", batch.to_csv(index=False), "phishing_scan_results.csv", "text/csv")
         except (ValueError, pd.errors.ParserError) as exc:
             st.error(f"Could not read this CSV: {exc}")
 
 with about_tab:
-    st.subheader("Project workflow")
+    st.subheader("03 / Field notes and methodology")
     st.markdown("""
     1. **Data:** `src/data.py` supplies an offline starter set of illustrative URLs, or reads `data/processed/url_examples.csv` if present.
     2. **Features:** `src/features.py` extracts URL shape signals only. It never visits submitted sites.
