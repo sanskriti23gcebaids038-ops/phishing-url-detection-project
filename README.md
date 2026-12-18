@@ -1,0 +1,43 @@
+# PhishGuard: phishing website URL detection
+
+PhishGuard is a beginner-friendly machine-learning project that screens URL strings for suspicious patterns. It includes an offline training pipeline, a Streamlit dashboard for one-at-a-time and CSV checks, evaluation output, and guidance for improving the dataset.
+
+> **Educational demo only.** The bundled examples are hand-picked and intentionally tiny. The resulting model is not a reliable security control, does not verify live website content or reputation, and must not be used to declare a URL safe.
+
+## Run it
+
+PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe src\train_model.py
+.\.venv\Scripts\streamlit.exe run app.py
+```
+
+Open the local address printed by Streamlit. If `.venv` is missing, create it with `python -m venv .venv` first. You can also run `python` and `streamlit` directly if installed in your active environment.
+
+For a no-install standalone version, open `PhishGuard.html` directly in a browser. It works without localhost, but uses transparent URL heuristics rather than the trained machine-learning model.
+
+Training is offline by default. It reads the bundled examples in `src/data.py`. To provide your own dataset, create `data/processed/url_examples.csv` with columns `url,label`, where `label` is `0` for legitimate and `1` for phishing. Use licensed data and keep source, collection date, and label provenance with your research notes. Retrain after changing the CSV.
+
+## Project layout
+
+```text
+app.py                  Streamlit single URL and batch CSV dashboard
+src/features.py         URL-only feature extraction and input checks
+src/data.py             Small illustrative starter dataset
+src/train_model.py      Training, held-out evaluation, saved model
+data/processed/         Optional user-supplied CSV dataset
+models/                 Trained model artifact
+reports/                Metrics CSV and training summary
+```
+
+## Workflow and limitations
+
+The app extracts URL structure features such as length, hostname labels, punctuation, HTTPS presence, IP literals, and suspicious terms. It does not open, fetch, or render the submitted URL. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the demo app.
+
+That random split is only a code demonstration. Near-duplicate patterns can occur across the split, and the starter set is not representative of real phishing campaigns. For meaningful research, use a larger dated dataset with clear provenance; split by registrable domain and time; compare against simple baselines; inspect false positives and false negatives; and validate on a later independent sample. A model score is not a calibrated probability, and attackers can change URLs to evade static features.
+
+## Dependencies
+
+Python 3.10 or newer is recommended. Dependencies are listed in `requirements.txt`.

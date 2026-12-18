@@ -1,0 +1,10 @@
+.venv/
+.git-upload/
+__pycache__/
+*.py[cod]
+data/raw/*.data
+data/processed/*.csv
+models/*.joblib
+reports/*.csv
+reports/*.png
+.streamlit/secrets.toml
