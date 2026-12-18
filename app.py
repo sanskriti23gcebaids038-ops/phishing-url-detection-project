@@ -10,6 +10,7 @@ import streamlit as st
 
 from src.features import feature_frame, heuristic_assessment, validate_url
 from src.reputation import ReputationLookupError, lookup_phishtank
+from src.cloaking import CloakingScanError, scan_two_personas
 
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "phishing_url_model.joblib"
@@ -37,7 +38,7 @@ button[kind="primary"],[data-testid="stDownloadButton"] button{background:var(--
 [data-testid="stTextInput"] input{background:var(--white);border:1.5px solid var(--line);border-radius:2px;color:var(--ink)}
 @media(max-width:700px){.field-head{grid-template-columns:1fr}.field-title{letter-spacing:-2px}}
 </style>
-<div class="field-head"><div><div class="field-kicker">THREAT REVIEW / FIELD NOTE 01</div><div class="field-title">Pause before<br>you click.</div><div class="field-copy">A security field lab for reading suspicious links. Links are never opened; live reputation checks are opt-in.</div></div><div class="field-stamp">PHISHGUARD<br>LOCAL ANALYSIS<br>LIVE / OPT-IN<br>FIELD LAB / 2026</div></div>
+<div class="field-head"><div><div class="field-kicker">THREAT REVIEW / FIELD NOTE 01</div><div class="field-title">Pause before<br>you click.</div><div class="field-copy">A security field lab for reading suspicious links. URL-only checks stay local; live checks are opt-in.</div></div><div class="field-stamp">PHISHGUARD<br>LOCAL ANALYSIS<br>LIVE / OPT-IN<br>FIELD LAB / 2026</div></div>
 """, unsafe_allow_html=True)
 if not MODEL_PATH.exists():
     st.info("Train the starter model first: `python src/train_model.py`")
@@ -51,13 +52,18 @@ model = load_model()
 single_tab, batch_tab, about_tab = st.tabs(["Check a URL", "Batch CSV", "How it works"])
 
 with single_tab:
-    st.subheader("01 / Inspect a link without opening it")
+    st.subheader("01 / Inspect URL signals; use live checks only when needed")
     url = st.text_input("URL", placeholder="https://example.com/sign-in")
     share_with_phishtank = st.checkbox(
         "Send the full URL to PhishTank for a live reputation check",
         help="This sends the complete URL, including its path and query string, to PhishTank. Leave unchecked to keep the URL on this machine.",
     )
     st.caption("Live reputation is optional. Selecting it sends the entire URL, including private IDs or tokens, to PhishTank. Review the link before sharing it.")
+    run_cloaking_scan = st.checkbox(
+        "Compare browser-like and simulated crawler responses (live site contact)",
+        help="When selected, the app makes two GET requests to the public URL. The target receives the full URL, including query parameters, and sees the scanner's network address. Requests do not follow redirects or execute page scripts.",
+    )
+    st.caption("Cloaking comparison is optional and contacts the target twice. Avoid URLs containing private tokens or IDs unless you are comfortable disclosing them.")
     if st.button("Analyze URL", type="primary"):
         if not url.strip() or not validate_url(url):
             st.error("Enter a valid HTTP(S) URL with a public hostname, up to 2,048 characters.")
@@ -93,11 +99,34 @@ with single_tab:
                         st.warning("PhishTank has a record for this URL, but its current verification status needs review.")
                     else:
                         st.info("This exact URL was not found in PhishTank. That does not establish that it is safe.")
-                st.caption(f"Provider checked at {checked_at}. PhishTank's database is updated hourly, so newly created threats may not appear yet.")
+                    st.caption(f"Provider checked at {checked_at}. PhishTank's database is updated hourly, so newly created threats may not appear yet.")
                     if live_result["detail_url"]:
                         st.markdown(f"[View PhishTank record]({live_result['detail_url']})")
                 except ReputationLookupError as exc:
                     st.warning(str(exc))
+            if run_cloaking_scan:
+                st.markdown("### DUAL-PERSONA RESPONSE CHECK")
+                with st.spinner("Comparing two limited HTTP responses…"):
+                    try:
+                        comparison = scan_two_personas(url.strip())
+                        browser_result, crawler_result = comparison["browser"], comparison["crawler"]
+                        st.caption("Crawler identity is simulated; this is not Googlebot. Scripts are not executed and redirects are not followed.")
+                        response_rows = [
+                            {"Response field": "HTTP status", "Browser-like": browser_result["status"], "Simulated crawler": crawler_result["status"]},
+                            {"Response field": "Page title", "Browser-like": browser_result["title"] or "(none)", "Simulated crawler": crawler_result["title"] or "(none)"},
+                            {"Response field": "Content type", "Browser-like": browser_result["content_type"] or "(unknown)", "Simulated crawler": crawler_result["content_type"] or "(unknown)"},
+                            {"Response field": "Redirect destination", "Browser-like": browser_result["location"] or "(none)", "Simulated crawler": crawler_result["location"] or "(none)"},
+                        ]
+                        st.dataframe(pd.DataFrame(response_rows), hide_index=True, use_container_width=True)
+                        st.metric("Visible-text similarity", f"{comparison['similarity']:.0%}" if comparison["similarity"] is not None else "Not comparable")
+                        if comparison["possible_cloaking"]:
+                            st.warning("Possible persona-dependent response. Differences can also come from caching, localization, A/B tests, or security filters; this is not proof of cloaking or phishing.")
+                        else:
+                            st.success("No major response difference detected in this comparison.")
+                        for signal in comparison["signals"]:
+                            st.write(f"• {signal}")
+                    except CloakingScanError as exc:
+                        st.warning(str(exc))
             st.caption("The machine-learning output is not calibrated. Heuristic points show visible URL patterns, not a probability. Check the hostname independently.")
 
 with batch_tab:

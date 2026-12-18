@@ -23,6 +23,12 @@ $env:PHISHTANK_APP_KEY = "your-application-key"
 
 > **Educational demo only.** The bundled examples are hand-picked and intentionally tiny. The resulting model is not a reliable security control, does not verify live website content or reputation, and must not be used to declare a URL safe.
 
+## Dual-persona cloaking comparison
+
+The Streamlit dashboard can optionally request the same URL twice: once with a browser-like User-Agent and once with a clearly labeled simulated crawler User-Agent. It compares HTTP status, response title, redirect destination, and visible-text similarity. A difference is only a review signal; localization, A/B tests, caching, and security filters can also cause different responses. The simulated identity is not Googlebot, and this check cannot prove cloaking.
+
+This feature is off unless selected. When enabled, it sends two GET requests containing the full URL (including its query string) to the target, which sees the scanner's network address. Requests are limited to public domain names over standard HTTP/S ports, DNS results are checked and pinned, redirects are not followed, and page scripts are not executed. Response reads are capped. The standalone HTML dashboard does not include this live network check.
+
 ## Run it
 
 PowerShell:
@@ -43,6 +49,7 @@ Training is offline by default. It reads the bundled examples in `src/data.py`. 
 
 ```text
 app.py                  Streamlit single URL and batch CSV dashboard
+src/cloaking.py         Opt-in, bounded two-persona HTTP comparison
 src/features.py         URL-only feature extraction and input checks
 src/data.py             Small illustrative starter dataset
 src/train_model.py      Training, held-out evaluation, saved model
@@ -53,7 +60,7 @@ reports/                Metrics CSV and training summary
 
 ## Workflow and limitations
 
-The app extracts URL structure features such as length, hostname labels, punctuation, HTTPS presence, IP literals, brand mismatch, and heuristic signal counts. It never opens or renders a submitted URL. The optional PhishTank lookup sends the exact URL to that provider only after the user opts in. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the app.
+The model and heuristic ledger inspect URL structure, including length, hostname labels, punctuation, HTTPS presence, IP literals, brand mismatch, and signal counts; those steps do not contact the URL. Optional PhishTank and dual-persona checks contact external services only after the user opts in. The dual-persona feature fetches response text but does not render pages or execute scripts. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the app.
 
 That random split is only a code demonstration. Near-duplicate patterns can occur across the split, and the starter set is not representative of real phishing campaigns. For meaningful research, use a larger dated dataset with clear provenance; split by registrable domain and time; compare against simple baselines; inspect false positives and false negatives; and validate on a later independent sample. A model score is not a calibrated probability, and attackers can change URLs to evade static features.
 
