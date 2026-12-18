@@ -28,6 +28,11 @@ h1,h2,h3{font-family:Georgia,'Times New Roman',serif!important;color:var(--ink)!
 .field-title{font:700 clamp(44px,7vw,78px)/.92 Georgia,serif;letter-spacing:-4px;color:var(--ink);margin:15px 0 18px}
 .field-copy{color:var(--muted);font-size:17px;max-width:660px}
 .field-stamp{background:var(--lime);border:1.5px solid var(--line);box-shadow:5px 5px 0 var(--line);padding:15px;transform:rotate(2deg);font:700 11px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.7px}
+.lab-card{background:var(--white);border:1.5px solid var(--line);padding:20px 22px;margin:10px 0 20px;box-shadow:4px 4px 0 var(--line)}
+.persona{background:#e7edff;border:1.5px solid var(--line);padding:15px;min-height:110px}
+.persona-alt{background:#e8f4cf}
+.persona-label{font:700 11px ui-monospace,Consolas,monospace;letter-spacing:1px;color:var(--blue)}
+.persona-copy{font:14px/1.5 ui-monospace,Consolas,monospace;color:var(--ink);margin-top:9px}
 div[data-testid="stAlert"]{border-radius:2px;border:1.5px solid var(--line);box-shadow:3px 3px 0 var(--line)}
 button[kind="primary"],[data-testid="stDownloadButton"] button{background:var(--blue)!important;border-radius:2px!important;box-shadow:3px 3px 0 var(--line)!important;font:700 13px ui-monospace,Consolas,monospace!important}
 [data-testid="stMetric"]{background:var(--white);border:1.5px solid var(--line);border-radius:2px;padding:15px;box-shadow:3px 3px 0 var(--line)}
@@ -49,7 +54,7 @@ def load_model():
     return joblib.load(MODEL_PATH)
 
 model = load_model()
-single_tab, batch_tab, about_tab = st.tabs(["Check a URL", "Batch CSV", "How it works"])
+single_tab, cloak_tab, batch_tab, about_tab = st.tabs(["01 / URL review", "02 / Cloaking lab", "03 / Batch CSV", "Field notes"])
 
 with single_tab:
     st.subheader("01 / Inspect URL signals; use live checks only when needed")
@@ -59,11 +64,6 @@ with single_tab:
         help="This sends the complete URL, including its path and query string, to PhishTank. Leave unchecked to keep the URL on this machine.",
     )
     st.caption("Live reputation is optional. Selecting it sends the entire URL, including private IDs or tokens, to PhishTank. Review the link before sharing it.")
-    run_cloaking_scan = st.checkbox(
-        "Compare browser-like and simulated crawler responses (live site contact)",
-        help="When selected, the app makes two GET requests to the public URL. The target receives the full URL, including query parameters, and sees the scanner's network address. Requests do not follow redirects or execute page scripts.",
-    )
-    st.caption("Cloaking comparison is optional and contacts the target twice. Avoid URLs containing private tokens or IDs unless you are comfortable disclosing them.")
     if st.button("Analyze URL", type="primary"):
         if not url.strip() or not validate_url(url):
             st.error("Enter a valid HTTP(S) URL with a public hostname, up to 2,048 characters.")
@@ -104,33 +104,71 @@ with single_tab:
                         st.markdown(f"[View PhishTank record]({live_result['detail_url']})")
                 except ReputationLookupError as exc:
                     st.warning(str(exc))
-            if run_cloaking_scan:
-                st.markdown("### DUAL-PERSONA RESPONSE CHECK")
-                with st.spinner("Comparing two limited HTTP responses…"):
-                    try:
-                        comparison = scan_two_personas(url.strip())
-                        browser_result, crawler_result = comparison["browser"], comparison["crawler"]
-                        st.caption("Crawler identity is simulated; this is not Googlebot. Scripts are not executed and redirects are not followed.")
-                        response_rows = [
-                            {"Response field": "HTTP status", "Browser-like": browser_result["status"], "Simulated crawler": crawler_result["status"]},
-                            {"Response field": "Page title", "Browser-like": browser_result["title"] or "(none)", "Simulated crawler": crawler_result["title"] or "(none)"},
-                            {"Response field": "Content type", "Browser-like": browser_result["content_type"] or "(unknown)", "Simulated crawler": crawler_result["content_type"] or "(unknown)"},
-                            {"Response field": "Redirect destination", "Browser-like": browser_result["location"] or "(none)", "Simulated crawler": crawler_result["location"] or "(none)"},
-                        ]
-                        st.dataframe(pd.DataFrame(response_rows), hide_index=True, use_container_width=True)
-                        st.metric("Visible-text similarity", f"{comparison['similarity']:.0%}" if comparison["similarity"] is not None else "Not comparable")
-                        if comparison["possible_cloaking"]:
-                            st.warning("Possible persona-dependent response. Differences can also come from caching, localization, A/B tests, or security filters; this is not proof of cloaking or phishing.")
-                        else:
-                            st.success("No major response difference detected in this comparison.")
-                        for signal in comparison["signals"]:
-                            st.write(f"• {signal}")
-                    except CloakingScanError as exc:
-                        st.warning(str(exc))
             st.caption("The machine-learning output is not calibrated. Heuristic points show visible URL patterns, not a probability. Check the hostname independently.")
 
+with cloak_tab:
+    st.subheader("02 / Dual-persona response comparison")
+    st.markdown(
+        '<div class="lab-card"><div class="field-kicker">LIVE INSPECTION / TWO REQUESTS</div>'
+        '<p>Some sites return different page content depending on who is asking. Compare one browser-like request with a simulated crawler request and inspect the response differences.</p></div>',
+        unsafe_allow_html=True,
+    )
+    persona_left, persona_right = st.columns(2)
+    persona_left.markdown(
+        '<div class="persona"><div class="persona-label">PERSONA A / BROWSER-LIKE</div>'
+        '<div class="persona-copy">Common desktop browser identity<br>English language preference</div></div>',
+        unsafe_allow_html=True,
+    )
+    persona_right.markdown(
+        '<div class="persona persona-alt"><div class="persona-label">PERSONA B / SIMULATED CRAWLER</div>'
+        '<div class="persona-copy">PhishGuard comparison identity<br>Not Googlebot or a search engine</div></div>',
+        unsafe_allow_html=True,
+    )
+    cloak_url = st.text_input("Public URL to compare", placeholder="https://example.com/", key="cloaking_url")
+    consent_cloak = st.checkbox(
+        "I understand this sends two GET requests containing the full URL to the target site.",
+        help="The target sees the scanner's network address. Query strings may contain private tokens or identifiers. The scan blocks direct IPs and private/reserved addresses, does not follow redirects, and does not run scripts.",
+    )
+    st.caption("Only scan sites you are authorized to inspect. Differences can be caused by localization, A/B testing, caching, or security filters.")
+    if st.button("Run two-persona comparison", type="primary", disabled=not consent_cloak):
+        if not cloak_url.strip() or not validate_url(cloak_url.strip()):
+            st.error("Enter a valid HTTP(S) URL before scanning.")
+        else:
+            with st.spinner("Requesting two bounded responses…"):
+                try:
+                    comparison = scan_two_personas(cloak_url.strip())
+                    browser_result, crawler_result = comparison["browser"], comparison["crawler"]
+                    result_left, result_right = st.columns(2)
+                    result_left.markdown(
+                        f'<div class="persona"><div class="persona-label">BROWSER-LIKE RESPONSE</div>'
+                        f'<div class="persona-copy">HTTP {browser_result["status"]}<br>Title: {browser_result["title"] or "(none)"}<br>Type: {browser_result["content_type"] or "(unknown)"}</div></div>',
+                        unsafe_allow_html=True,
+                    )
+                    result_right.markdown(
+                        f'<div class="persona persona-alt"><div class="persona-label">SIMULATED CRAWLER RESPONSE</div>'
+                        f'<div class="persona-copy">HTTP {crawler_result["status"]}<br>Title: {crawler_result["title"] or "(none)"}<br>Type: {crawler_result["content_type"] or "(unknown)"}</div></div>',
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown("#### Response delta")
+                    metric_col, signal_col = st.columns([1, 2])
+                    metric_col.metric("Visible-text similarity", f"{comparison['similarity']:.0%}" if comparison["similarity"] is not None else "Not comparable")
+                    for signal in comparison["signals"]:
+                        signal_col.write(f"• {signal}")
+                    if comparison["possible_cloaking"]:
+                        st.warning("Possible persona-dependent response. This is a lead for review, not proof of cloaking or phishing.")
+                    else:
+                        st.success("No major response difference detected in this comparison.")
+                    if browser_result["location"] or crawler_result["location"]:
+                        st.caption("Redirects were not followed. Destination headers are shown below.")
+                        st.dataframe(pd.DataFrame([
+                            {"Persona": "Browser-like", "Location": browser_result["location"] or "(none)"},
+                            {"Persona": "Simulated crawler", "Location": crawler_result["location"] or "(none)"},
+                        ]), hide_index=True, use_container_width=True)
+                except CloakingScanError as exc:
+                    st.warning(str(exc))
+
 with batch_tab:
-    st.subheader("02 / Analyze a CSV of URLs")
+    st.subheader("03 / Analyze a CSV of URLs")
     st.write("Upload a CSV containing a `url` column. The file is processed in this app session.")
     upload = st.file_uploader("Choose CSV", type=["csv"])
     if upload:
@@ -159,12 +197,12 @@ with batch_tab:
             st.error(f"Could not read this CSV: {exc}")
 
 with about_tab:
-    st.subheader("03 / Field notes and methodology")
+    st.subheader("04 / Field notes and methodology")
     st.markdown("""
     1. **Data:** `src/data.py` supplies an offline starter set of illustrative URLs, or reads `data/processed/url_examples.csv` if present.
-    2. **Features:** `src/features.py` extracts URL shape signals only. It never visits submitted sites.
+    2. **Features:** `src/features.py` extracts URL signals locally. Optional live reputation and cloaking checks contact external services only after consent.
     3. **Training:** `src/train_model.py` compares tree classifiers and saves a model and metrics.
-    4. **App:** this dashboard scores a single URL or a CSV locally.
+    4. **App:** the Cloaking Lab compares two bounded live responses; URL review and CSV checks process URL strings locally.
 
     For a real study, replace the starter examples with a properly licensed, dated, diverse dataset; deduplicate by domain; split by domain and time; and evaluate false positives and false negatives on a genuinely held-out set. Dataset label 0 means legitimate and 1 means phishing.
     """)
