@@ -42,8 +42,28 @@ button[kind="primary"],[data-testid="stDownloadButton"] button{background:var(--
 [data-testid="stProgressBar"]>div>div{background:var(--blue)!important}
 [data-testid="stTextInput"] input{background:var(--white);border:1.5px solid var(--line);border-radius:2px;color:var(--ink)}
 @media(max-width:700px){.field-head{grid-template-columns:1fr}.field-title{letter-spacing:-2px}}
+/* Keep the interface compact and easy to present as a student project. */
+:root{--paper:#f4f6f8;--white:#fff;--blue:#2563eb;--lime:#dbeafe;--line:#d3dae4;--ink:#1f2937;--muted:#667085}
+.stApp{background:var(--paper);background-image:none}
+[data-testid="stMainBlockContainer"]{max-width:1100px;padding-top:1.2rem}
+h1,h2,h3{font-family:Arial,Helvetica,sans-serif!important;letter-spacing:-.02em!important}
+.field-head{display:block;padding:0 0 12px;margin:0 0 12px;border-bottom:1px solid var(--line)}
+.field-kicker{font-size:10px;letter-spacing:1px}
+.field-title{font:700 34px/1.1 Arial,Helvetica,sans-serif;letter-spacing:-1px;margin:6px 0}
+.field-copy{font-size:14px;max-width:none}
+.field-stamp{display:none}
+.lab-card{padding:12px 15px;margin:4px 0 12px;box-shadow:none;border-radius:8px}
+.persona{padding:12px;min-height:84px;border-radius:8px;background:#f0f5ff}
+.persona-alt{background:#f1f8e8}
+.persona-label{font:700 10px Arial,Helvetica,sans-serif;letter-spacing:.5px}
+.persona-copy{font:13px/1.45 Arial,Helvetica,sans-serif;margin-top:6px}
+div[data-testid="stAlert"],[data-testid="stMetric"]{box-shadow:none;border-radius:8px}
+[data-testid="stMetric"]{padding:12px}
+button[kind="primary"],[data-testid="stDownloadButton"] button{border-radius:6px!important;box-shadow:none!important;font:600 14px Arial,Helvetica,sans-serif!important}
+[data-testid="stTextInput"] input{border-radius:6px}
+[data-testid="stTabs"] [role="tab"]{font:600 13px Arial,Helvetica,sans-serif}
 </style>
-<div class="field-head"><div><div class="field-kicker">THREAT REVIEW / FIELD NOTE 01</div><div class="field-title">Pause before<br>you click.</div><div class="field-copy">A security field lab for reading suspicious links. URL-only checks stay local; live checks are opt-in.</div></div><div class="field-stamp">PHISHGUARD<br>LOCAL ANALYSIS<br>LIVE / OPT-IN<br>FIELD LAB / 2026</div></div>
+<div class="field-head"><div class="field-kicker">STUDENT PROJECT / CYBERSECURITY</div><div class="field-title">PhishGuard</div><div class="field-copy">Check suspicious URLs with simple heuristics, a machine-learning score, and optional live tools.</div></div>
 """, unsafe_allow_html=True)
 if not MODEL_PATH.exists():
     st.info("Train the starter model first: `python src/train_model.py`")
@@ -54,16 +74,16 @@ def load_model():
     return joblib.load(MODEL_PATH)
 
 model = load_model()
-single_tab, cloak_tab, batch_tab, about_tab = st.tabs(["01 / URL review", "02 / Cloaking lab", "03 / Batch CSV", "Field notes"])
+single_tab, cloak_tab, batch_tab, about_tab = st.tabs(["URL check", "Cloaking lab", "Batch CSV", "About"])
 
 with single_tab:
-    st.subheader("01 / Inspect URL signals; use live checks only when needed")
+    st.subheader("Check a URL")
     url = st.text_input("URL", placeholder="https://example.com/sign-in")
     share_with_phishtank = st.checkbox(
         "Send the full URL to PhishTank for a live reputation check",
         help="This sends the complete URL, including its path and query string, to PhishTank. Leave unchecked to keep the URL on this machine.",
     )
-    st.caption("Live reputation is optional. Selecting it sends the entire URL, including private IDs or tokens, to PhishTank. Review the link before sharing it.")
+    st.caption("Optional: sends the full URL to PhishTank.")
     if st.button("Analyze URL", type="primary"):
         if not url.strip() or not validate_url(url):
             st.error("Enter a valid HTTP(S) URL with a public hostname, up to 2,048 characters.")
@@ -108,11 +128,7 @@ with single_tab:
 
 with cloak_tab:
     st.subheader("02 / Dual-persona response comparison")
-    st.markdown(
-        '<div class="lab-card"><div class="field-kicker">LIVE INSPECTION / TWO REQUESTS</div>'
-        '<p>Some sites return different page content depending on who is asking. Compare one browser-like request with a simulated crawler request and inspect the response differences.</p></div>',
-        unsafe_allow_html=True,
-    )
+    st.caption("Compares two limited responses. The crawler identity is simulated, not Googlebot.")
     persona_left, persona_right = st.columns(2)
     persona_left.markdown(
         '<div class="persona"><div class="persona-label">PERSONA A / BROWSER-LIKE</div>'
@@ -129,7 +145,7 @@ with cloak_tab:
         "I understand this sends two GET requests containing the full URL to the target site.",
         help="The target sees the scanner's network address. Query strings may contain private tokens or identifiers. The scan blocks direct IPs and private/reserved addresses, does not follow redirects, and does not run scripts.",
     )
-    st.caption("Only scan sites you are authorized to inspect. Differences can be caused by localization, A/B testing, caching, or security filters.")
+    st.caption("This sends the full URL twice to the site. Differences can also come from localization, tests, or security filters.")
     if st.button("Run two-persona comparison", type="primary", disabled=not consent_cloak):
         if not cloak_url.strip() or not validate_url(cloak_url.strip()):
             st.error("Enter a valid HTTP(S) URL before scanning.")
@@ -168,7 +184,7 @@ with cloak_tab:
                     st.warning(str(exc))
 
 with batch_tab:
-    st.subheader("03 / Analyze a CSV of URLs")
+    st.subheader("Analyze a CSV of URLs")
     st.write("Upload a CSV containing a `url` column. The file is processed in this app session.")
     upload = st.file_uploader("Choose CSV", type=["csv"])
     if upload:
@@ -197,7 +213,7 @@ with batch_tab:
             st.error(f"Could not read this CSV: {exc}")
 
 with about_tab:
-    st.subheader("04 / Field notes and methodology")
+    st.subheader("About this project")
     st.markdown("""
     1. **Data:** `src/data.py` supplies an offline starter set of illustrative URLs, or reads `data/processed/url_examples.csv` if present.
     2. **Features:** `src/features.py` extracts URL signals locally. Optional live reputation and cloaking checks contact external services only after consent.
