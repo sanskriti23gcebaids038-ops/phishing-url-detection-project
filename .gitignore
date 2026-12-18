@@ -7,4 +7,5 @@ data/processed/*.csv
 models/*.joblib
 reports/*.csv
 reports/*.png
+reports/*.json
 .streamlit/secrets.toml
