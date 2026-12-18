@@ -1,12 +1,15 @@
 """Streamlit dashboard for educational phishing URL screening."""
 
 from pathlib import Path
+from datetime import datetime, timezone
+import os
 
 import joblib
 import pandas as pd
 import streamlit as st
 
 from src.features import feature_frame, heuristic_assessment, validate_url
+from src.reputation import ReputationLookupError, lookup_phishtank
 
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "phishing_url_model.joblib"
@@ -34,10 +37,8 @@ button[kind="primary"],[data-testid="stDownloadButton"] button{background:var(--
 [data-testid="stTextInput"] input{background:var(--white);border:1.5px solid var(--line);border-radius:2px;color:var(--ink)}
 @media(max-width:700px){.field-head{grid-template-columns:1fr}.field-title{letter-spacing:-2px}}
 </style>
-<div class="field-head"><div><div class="field-kicker">THREAT REVIEW / FIELD NOTE 01</div><div class="field-title">Pause before<br>you click.</div><div class="field-copy">A security field lab for reading suspicious links. Analysis runs here; submitted URLs are never opened.</div></div><div class="field-stamp">PHISHGUARD<br>LOCAL ANALYSIS<br>RULES + MODEL<br>FIELD LAB / 2026</div></div>
+<div class="field-head"><div><div class="field-kicker">THREAT REVIEW / FIELD NOTE 01</div><div class="field-title">Pause before<br>you click.</div><div class="field-copy">A security field lab for reading suspicious links. Links are never opened; live reputation checks are opt-in.</div></div><div class="field-stamp">PHISHGUARD<br>LOCAL ANALYSIS<br>LIVE / OPT-IN<br>FIELD LAB / 2026</div></div>
 """, unsafe_allow_html=True)
-st.warning("EDUCATIONAL DEMO · The starter examples are tiny and illustrative. A low model or heuristic score never proves a URL is safe.")
-
 if not MODEL_PATH.exists():
     st.info("Train the starter model first: `python src/train_model.py`")
     st.stop()
@@ -52,9 +53,14 @@ single_tab, batch_tab, about_tab = st.tabs(["Check a URL", "Batch CSV", "How it 
 with single_tab:
     st.subheader("01 / Inspect a link without opening it")
     url = st.text_input("URL", placeholder="https://example.com/sign-in")
+    share_with_phishtank = st.checkbox(
+        "Send the full URL to PhishTank for a live reputation check",
+        help="This sends the complete URL, including its path and query string, to PhishTank. Leave unchecked to keep the URL on this machine.",
+    )
+    st.caption("Live reputation is optional. Selecting it sends the entire URL, including private IDs or tokens, to PhishTank. Review the link before sharing it.")
     if st.button("Analyze URL", type="primary"):
         if not url.strip() or not validate_url(url):
-            st.error("Enter a URL with a valid-looking hostname, such as example.com.")
+            st.error("Enter a valid HTTP(S) URL with a public hostname, up to 2,048 characters.")
         else:
             probability = float(model.predict_proba(feature_frame([url]))[0, 1])
             left, right = st.columns(2)
@@ -75,6 +81,23 @@ with single_tab:
                     st.warning(signal)
                 else:
                     st.info(signal)
+            if share_with_phishtank:
+                st.markdown("### LIVE REPUTATION / PHISHTANK")
+                api_key = os.environ.get("PHISHTANK_APP_KEY", "")
+                try:
+                    live_result = lookup_phishtank(url.strip(), api_key or None)
+                    checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                    if live_result["in_database"] and live_result["verified"] and live_result["valid"]:
+                        st.error("PhishTank reports this URL as a verified, currently valid phish.")
+                    elif live_result["in_database"]:
+                        st.warning("PhishTank has a record for this URL, but its current verification status needs review.")
+                    else:
+                        st.info("This exact URL was not found in PhishTank. That does not establish that it is safe.")
+                st.caption(f"Provider checked at {checked_at}. PhishTank's database is updated hourly, so newly created threats may not appear yet.")
+                    if live_result["detail_url"]:
+                        st.markdown(f"[View PhishTank record]({live_result['detail_url']})")
+                except ReputationLookupError as exc:
+                    st.warning(str(exc))
             st.caption("The machine-learning output is not calibrated. Heuristic points show visible URL patterns, not a probability. Check the hostname independently.")
 
 with batch_tab:
@@ -90,11 +113,17 @@ with batch_tab:
                 st.error("Please upload at most 5,000 rows at a time.")
             else:
                 batch = batch.dropna(subset=["url"]).copy()
-                scores = model.predict_proba(feature_frame(batch.url.astype(str)))[:, 1]
-                batch["phishing_score"] = scores.round(4)
-                batch["model_label"] = (scores >= 0.5).astype(int).map({0: "lower score", 1: "suspicious pattern"})
-                batch["heuristic_score"] = batch.url.astype(str).map(lambda value: heuristic_assessment(value)["score"])
-                batch["heuristic_signals"] = batch.url.astype(str).map(lambda value: "; ".join(heuristic_assessment(value)["signals"]))
+                url_values = batch.url.astype(str)
+                valid_mask = url_values.map(validate_url)
+                batch["valid_url"] = valid_mask
+                batch["phishing_score"] = pd.NA
+                batch["model_label"] = "invalid URL"
+                if valid_mask.any():
+                    scores = model.predict_proba(feature_frame(url_values[valid_mask]))[:, 1]
+                    batch.loc[valid_mask, "phishing_score"] = scores.round(4)
+                    batch.loc[valid_mask, "model_label"] = pd.Series(scores >= 0.5, index=batch.index[valid_mask]).map({False: "lower score", True: "suspicious pattern"})
+                batch["heuristic_score"] = url_values.map(lambda value: heuristic_assessment(value)["score"])
+                batch["heuristic_signals"] = url_values.map(lambda value: "; ".join(heuristic_assessment(value)["signals"]))
                 st.dataframe(batch, use_container_width=True)
                 st.download_button("Download results", batch.to_csv(index=False), "phishing_scan_results.csv", "text/csv")
         except (ValueError, pd.errors.ParserError) as exc:

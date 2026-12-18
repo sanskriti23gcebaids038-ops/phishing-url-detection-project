@@ -239,5 +239,27 @@ def feature_frame(urls) -> pd.DataFrame:
 
 def validate_url(value: str) -> bool:
     raw = str(value).strip()
-    parsed = urlsplit(raw if "://" in raw else "//" + raw)
-    return bool(re.search(r"\.", parsed.hostname or ""))
+    if not raw or len(raw) > 2048:
+        return False
+    try:
+        parsed = urlsplit(raw if "://" in raw else "//" + raw)
+        host = (parsed.hostname or "").rstrip(".")
+        _ = parsed.port  # Accessing this validates the port syntax and range.
+    except ValueError:
+        return False
+    if not host or (parsed.scheme and parsed.scheme.lower() not in {"http", "https"}):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    try:
+        ascii_host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return False
+    labels = ascii_host.split(".")
+    if len(labels) < 2 or len(ascii_host) > 253:
+        return False
+    label_pattern = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    return all(label_pattern.fullmatch(label) for label in labels)

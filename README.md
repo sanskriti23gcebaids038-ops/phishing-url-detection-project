@@ -10,6 +10,17 @@ PhishGuard now checks whether a protected brand appears in a hostname that is no
 
 Each scan now includes a 0–100 rule-based caution score with point-by-point reasons. Signals include deceptive user-info before `@`, IP-address hosts, punycode, brand mismatches, URL shorteners, redirect parameters with nested destinations, long or deeply nested hostnames, unusual digit patterns, high-entropy host labels, sensitive-action wording, explicit ports, and direct executable-file URLs. HTTP adds only a small weight because HTTP alone is not evidence of phishing. The score is a transparent ranking aid, not a probability, reputation check, or safe/unsafe verdict.
 
+## Optional live reputation check
+
+The Streamlit single-URL view can make an opt-in live lookup against PhishTank. The checkbox explains that the **entire URL**, including path and query string, is sent to PhishTank; the lookup runs only when the user checks that option and clicks Analyze. The standalone HTML page and CSV batch scan remain local. A URL not found in PhishTank is unknown, not safe. PhishTank's downloadable database is updated hourly, and its direct API is rate-limited; an application key is optional, but can improve request limits. Register an application key through [PhishTank Developer Information](https://www.phishtank.org/developer_info.php), then set the `PHISHTANK_APP_KEY` environment variable. The app never submits URLs as phishing reports.
+
+For PowerShell, set the key only in the terminal session that launches Streamlit:
+
+```powershell
+$env:PHISHTANK_APP_KEY = "your-application-key"
+.\.venv\Scripts\streamlit.exe run app.py
+```
+
 > **Educational demo only.** The bundled examples are hand-picked and intentionally tiny. The resulting model is not a reliable security control, does not verify live website content or reputation, and must not be used to declare a URL safe.
 
 ## Run it
@@ -42,7 +53,7 @@ reports/                Metrics CSV and training summary
 
 ## Workflow and limitations
 
-The app extracts URL structure features such as length, hostname labels, punctuation, HTTPS presence, IP literals, brand mismatch, and heuristic signal counts. It does not open, fetch, or render the submitted URL. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the demo app.
+The app extracts URL structure features such as length, hostname labels, punctuation, HTTPS presence, IP literals, brand mismatch, and heuristic signal counts. It never opens or renders a submitted URL. The optional PhishTank lookup sends the exact URL to that provider only after the user opts in. The training script uses a stratified random split to report accuracy, precision, recall, F1, and ROC-AUC, then retrains the selected estimator on all examples for the app.
 
 That random split is only a code demonstration. Near-duplicate patterns can occur across the split, and the starter set is not representative of real phishing campaigns. For meaningful research, use a larger dated dataset with clear provenance; split by registrable domain and time; compare against simple baselines; inspect false positives and false negatives; and validate on a later independent sample. A model score is not a calibrated probability, and attackers can change URLs to evade static features.
 
