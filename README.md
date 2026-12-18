@@ -2,6 +2,10 @@
 
 PhishGuard is a beginner-friendly machine-learning project that screens URL strings for suspicious patterns. It includes an offline training pipeline, a Streamlit dashboard for one-at-a-time and CSV checks, evaluation output, and guidance for improving the dataset.
 
+## Added innovation: explainable brand impersonation shield
+
+PhishGuard now checks whether a protected brand appears in a hostname that is not actually beneath that brand's official domain. It also detects close spellings and encoded internationalized hostnames, then displays a plain-language reason in both app versions. This makes the output easier to review than a score alone. The built-in brand list is intentionally small and illustrative; it can produce false positives and is not an authoritative brand registry.
+
 > **Educational demo only.** The bundled examples are hand-picked and intentionally tiny. The resulting model is not a reliable security control, does not verify live website content or reputation, and must not be used to declare a URL safe.
 
 ## Run it
